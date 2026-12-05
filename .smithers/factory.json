@@ -87,5 +87,11 @@
         "milliseconds": 600000
       }
     }
-  ]
+  ],
+  "on": [],
+  "github": {
+    "mirror": "pull",
+    "issues": "read",
+    "changes": "send-upstream"
+  }
 }
