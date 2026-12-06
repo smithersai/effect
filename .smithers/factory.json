@@ -1,4 +1,5 @@
 {
+  "apiVersion": 1,
   "summary": "Reproduce Effect 4 runtime regressions, protect TypeScript inference, and review package boundaries.",
   "flows": [
     {
@@ -93,5 +94,23 @@
     "mirror": "pull",
     "issues": "read",
     "changes": "send-upstream"
+  },
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "5 10 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily effect fork factory gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily effect fork factory gardening"
+      }
+    ]
   }
 }
