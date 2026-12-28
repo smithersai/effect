@@ -57,7 +57,8 @@ jobs:
             command: pnpm check-tsc
           - name: Deno
             deno: v2.9.6
-            command: deno check .
+            # .smithers is outside the Deno workspace and pins published packages.
+            command: deno check . && deno check --config .smithers/deno.json .smithers/workflows
           - name: Tests
             deno: ""
             command: pnpm test-types --target '>=5.9'

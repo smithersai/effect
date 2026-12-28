@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/denoland/deno/refs/heads/main/cli/schemas/config-file.v1.json",
+  "nodeModulesDir": "none",
+  "lock": false,
+  "imports": {
+    "@smthrs/flow": "npm:@smthrs/flow@1.0.0-rc.29",
+    "@smthrs/plan": "npm:@smthrs/plan@1.0.0-rc.29",
+    "@smthrs/sandbox": "npm:@smthrs/sandbox@1.0.0-rc.29",
+    "effect": "npm:effect@4.1.1"
+  }
+}

@@ -12,6 +12,7 @@
     "**/.tsbuildinfo/",
     "**/node_modules/",
     "**/dist/",
+    ".smithers/",
     "ai-docs/",
     "bundle/",
     "examples/",
