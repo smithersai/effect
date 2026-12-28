@@ -6,7 +6,7 @@ import { fromCommand } from "effect/cli/internal/completions/descriptor"
 import * as Fish from "effect/cli/internal/completions/fish"
 import * as PowerShell from "effect/cli/internal/completions/powershell"
 import * as Zsh from "effect/cli/internal/completions/zsh"
-import { execFileSync, spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -146,6 +146,28 @@ const choicesHelperSource = (script: string): string => {
 const linesWith = (script: string, needle: string): string =>
   script.split("\n").filter((line) => line.includes(needle)).map((line) => line.trim()).join("\n")
 
+/**
+ * Run a command without blocking the event loop and return its output. Tests in
+ * this file run concurrently, so a synchronous spawn would use up their timeouts.
+ */
+const run = (
+  command: string,
+  args: Array<string>,
+  options: { cwd: string; env?: NodeJS.ProcessEnv; input?: string; timeout?: number }
+): Promise<{ status: number | null; stdout: string; stderr: string }> =>
+  new Promise((resolve, reject) => {
+    const { input = "", ...rest } = options
+    const child = spawn(command, args, rest)
+    let stdout = ""
+    let stderr = ""
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => stdout += chunk)
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr += chunk)
+    child.stdin.on("error", () => {}) // the command may exit before it reads all input
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+    child.stdin.end(input)
+  })
+
 /** `script` arguments that run `command` on a pseudo-terminal. */
 const scriptArgs = (command: string): Array<string> =>
   process.platform === "linux" ? ["-qec", command, "/dev/null"] : ["-q", "/dev/null", ...command.split(" ")]
@@ -157,7 +179,7 @@ const hasReadline = spawnSync("bash", ["--noprofile", "--norc", "-c", "compgen -
  * Type `line`, a tab and Enter into interactive Bash in a directory of
  * `process` fixtures, and return the arguments `process` receives.
  */
-const replayBashCompletion = (line: string): Array<string> => {
+const replayBashCompletion = async (line: string): Promise<Array<string>> => {
   const directory = mkdtempSync(join(tmpdir(), "effect-cli-bash-"))
   try {
     mkdirSync(join(directory, "project files"))
@@ -170,13 +192,13 @@ const replayBashCompletion = (line: string): Array<string> => {
         .join("\n")
     )
     // Ctrl-D exits, or ends a quote left open; TMOUT exits once input runs out.
-    return spawnSync("script", scriptArgs("bash --noprofile --rcfile rc.bash -i"), {
+    const { stdout } = await run("script", scriptArgs("bash --noprofile --rcfile rc.bash -i"), {
       cwd: directory,
-      encoding: "utf8",
       env: { ...process.env, HOME: directory },
       input: `${line}\t\n\x04exit\n`,
       timeout: 10_000
-    }).stdout
+    })
+    return stdout
       .split(/\r?\n/)
       .flatMap((text) => text.startsWith("<") && text.endsWith(">") ? [text.slice(1, -1).replace(directory, "~")] : [])
   } finally {
@@ -286,14 +308,17 @@ describe("Bash completions", () => {
     assert.include(script, "--no-loud")
   })
 
-  it.skipIf(!hasReadline)("completes paths containing spaces as one argument", () => {
-    assert.deepStrictEqual(replayBashCompletion("process --input report\\ d"), ["--input", "report data.txt"])
-    assert.deepStrictEqual(replayBashCompletion("process --output-dir pro"), ["--output-dir", "project files"])
+  it.skipIf(!hasReadline)("completes paths containing spaces as one argument", async () => {
+    assert.deepStrictEqual(await replayBashCompletion("process --input report\\ d"), ["--input", "report data.txt"])
+    assert.deepStrictEqual(await replayBashCompletion("process --output-dir pro"), ["--output-dir", "project files"])
   })
 
-  it.skipIf(!hasReadline)("keeps an expandable or quoted directory as typed", () => {
-    assert.deepStrictEqual(replayBashCompletion("process --input $HOME/report\\ d"), ["--input", "~/report data.txt"])
-    assert.deepStrictEqual(replayBashCompletion(`process --input "./"rep`), ["--input", "./report"])
+  it.skipIf(!hasReadline)("keeps an expandable or quoted directory as typed", async () => {
+    assert.deepStrictEqual(await replayBashCompletion("process --input $HOME/report\\ d"), [
+      "--input",
+      "~/report data.txt"
+    ])
+    assert.deepStrictEqual(await replayBashCompletion(`process --input "./"rep`), ["--input", "./report"])
   })
 
   it("inlines choice values for choice flags", () => {
@@ -1109,7 +1134,7 @@ describe("Flags with an optional value", () => {
 const hasPwsh = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).status === 0
 
 /** Complete `line` with the generated PowerShell script and return the completion texts. */
-const replayPowerShell = (descriptor: Completions.CommandDescriptor, line: string): Array<string> => {
+const replayPowerShell = async (descriptor: Completions.CommandDescriptor, line: string): Promise<Array<string>> => {
   const directory = mkdtempSync(join(tmpdir(), "effect-cli-pwsh-"))
   try {
     const file = join(directory, "replay.ps1")
@@ -1121,7 +1146,11 @@ const replayPowerShell = (descriptor: Completions.CommandDescriptor, line: strin
         `(TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches | ForEach-Object { $_.CompletionText }`
       ].join("\n")
     )
-    return execFileSync("pwsh", ["-NoProfile", "-NonInteractive", "-File", file], { cwd: directory, encoding: "utf8" })
+    const { status, stderr, stdout } = await run("pwsh", ["-NoProfile", "-NonInteractive", "-File", file], {
+      cwd: directory
+    })
+    assert.strictEqual(status, 0, stderr)
+    return stdout
       .split(/\r?\n/)
       .filter((text) => text !== "")
   } finally {
@@ -1151,7 +1180,7 @@ describe("Boolean flags with a custom or disabled negation", () => {
     }
   })
 
-  it.skipIf(!hasPwsh)("PowerShell replay resolves a custom negation before a conflicting alias", () => {
+  it.skipIf(!hasPwsh)("PowerShell replay resolves a custom negation before a conflicting alias", async () => {
     const descriptor = fromCommand(Command.make("app", {
       validate: Flag.Boolean("validate").pipe(Flag.withNegation("skip")),
       force: Flag.String("force").pipe(Flag.withAlias("skip"))
@@ -1159,7 +1188,7 @@ describe("Boolean flags with a custom or disabled negation", () => {
 
     // The parser reads --skip as validate=false, so validate is used and
     // --skip does not wait for a value for force.
-    const completions = replayPowerShell(descriptor, "app --skip ")
+    const completions = await replayPowerShell(descriptor, "app --skip ")
     assert.include(completions, "--force")
     assert.notInclude(completions, "--validate")
   }, 20_000)
