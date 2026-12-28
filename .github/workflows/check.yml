@@ -43,7 +43,7 @@ jobs:
   # parallel instead of sharing one job's timeout.
   types-matrix:
     name: Types (${{ matrix.name }})
-    runs-on: namespace-profile-linux-small
+    runs-on: ${{ github.repository_owner == 'Effect-Ts' && 'namespace-profile-linux-small' || 'ubuntu-24.04' }}
     permissions:
       contents: read
     timeout-minutes: 10
@@ -143,7 +143,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.runtime }})
-    runs-on: namespace-profile-linux-default
+    runs-on: ${{ github.repository_owner == 'Effect-Ts' && 'namespace-profile-linux-default' || 'ubuntu-24.04' }}
     env:
       EFFECT_INTEGRATION_TESTS: "1"
       # MSSQL integration tests are too flaky for CI; run them locally instead.
@@ -232,7 +232,7 @@ jobs:
 
   test-node-minimum:
     name: Test (Node 22.19.0 minimum)
-    runs-on: namespace-profile-linux-default
+    runs-on: ${{ github.repository_owner == 'Effect-Ts' && 'namespace-profile-linux-default' || 'ubuntu-24.04' }}
     permissions:
       contents: read
     timeout-minutes: 15
@@ -247,7 +247,7 @@ jobs:
 
   doctest:
     name: Test (Documentation)
-    runs-on: namespace-profile-linux-small
+    runs-on: ${{ github.repository_owner == 'Effect-Ts' && 'namespace-profile-linux-small' || 'ubuntu-24.04' }}
     permissions:
       contents: read
     timeout-minutes: 10
